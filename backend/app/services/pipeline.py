@@ -340,20 +340,8 @@ class ProcessingPipeline:
 
                 await self.graph.save()
                 
-            # If after all pages, we still have 0 entities (e.g. rate limit skipped first page but didn't throw error), inject mock data
             if len(all_entities) == 0:
-                logger.warning(f"[{report_id}] extraction: Resulted in 0 entities. Injecting MOCK data for demo.")
-                from mmkg.extractor import EntityExtractor
-                mock_data = EntityExtractor.get_mock_data(report_id)
-                all_entities = mock_data.entities
-                all_relations = mock_data.relations
-                
-                # Update graph with mock data
-                for entity in all_entities:
-                    await self.graph.add_entity(entity)
-                for relation in all_relations:
-                    await self.graph.add_relation(relation)
-                await self.graph.save()
+                logger.warning(f"[{report_id}] extraction: Resulted in 0 entities.")
 
             # Count KPIs and targets
             kpi_count = len([e for e in all_entities if e.type == EntityType.KPI])

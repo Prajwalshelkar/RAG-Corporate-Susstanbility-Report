@@ -168,10 +168,7 @@ class EntityExtractor:
             self.total_tokens_input += response.tokens_input
             self.total_tokens_output += response.tokens_output
         except Exception as e:
-            logger.error(f"Model call failed for page {parsed_page.page_number}: {e}. Returning MOCK data for demo.")
-            # Only add mock data on the first page to avoid massive duplication
-            if parsed_page.page_number == 0:
-                return self.get_mock_data(report_id)
+            logger.error(f"Model call failed for page {parsed_page.page_number}: {e}")
             return ExtractionResult()
 
         # Parse response

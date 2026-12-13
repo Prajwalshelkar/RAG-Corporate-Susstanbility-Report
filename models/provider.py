@@ -266,7 +266,8 @@ class GroqProvider(ModelProvider):
 
         start_time = time.time()
         
-        # Add retry logic for TPM rate limits (do not silently inject fake MockProvider data)
+        # Add retry logic for TPM rate limits, TPD daily limits, and strict JSON validation errors
+        fallback_models = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
         max_retries = 4
         for attempt in range(max_retries):
             try:
@@ -274,7 +275,25 @@ class GroqProvider(ModelProvider):
                 break
             except Exception as e:
                 import openai
-                is_rate_limit = isinstance(e, openai.RateLimitError) or "429" in str(e)
+                err_str = str(e)
+                is_rate_limit = isinstance(e, openai.RateLimitError) or "429" in err_str
+                is_tpd = "tokens per day" in err_str.lower() or "tpd" in err_str.lower()
+                is_json_err = "json_validate_failed" in err_str or "Failed to validate JSON" in err_str
+
+                if is_json_err and "response_format" in kwargs:
+                    logger.warning("Groq strict json_mode failed validation; retrying without response_format...")
+                    kwargs.pop("response_format", None)
+                    continue
+
+                if is_tpd:
+                    current = kwargs.get("model")
+                    next_model = next((m for m in fallback_models if m != current), None)
+                    if next_model:
+                        fallback_models = [m for m in fallback_models if m != current]
+                        logger.warning(f"Groq daily TPD limit reached for {current}; switching to {next_model}")
+                        kwargs["model"] = next_model
+                        continue
+
                 if is_rate_limit:
                     if attempt < max_retries - 1:
                         wait_time = 15 * (attempt + 1)  # 15s, 30s, 45s
@@ -296,7 +315,19 @@ class GroqProvider(ModelProvider):
             try:
                 parsed = json.loads(raw_content)
             except json.JSONDecodeError:
-                pass
+                # Strip markdown fences or extract outermost JSON object if Groq returned raw text
+                import re
+                cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_content.strip(), flags=re.MULTILINE)
+                try:
+                    parsed = json.loads(cleaned)
+                except json.JSONDecodeError:
+                    start_idx = cleaned.find("{")
+                    end_idx = cleaned.rfind("}")
+                    if start_idx != -1 and end_idx > start_idx:
+                        try:
+                            parsed = json.loads(cleaned[start_idx : end_idx + 1])
+                        except json.JSONDecodeError:
+                            pass
 
         return ModelResponse(
             content=raw_content,
