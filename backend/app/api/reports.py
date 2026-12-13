@@ -117,6 +117,10 @@ async def upload_report(
                 progress_callback=update_progress,
             )
 
+            if result.get("cancelled"):
+                logger.info(f"Background processing aborted for deleted report {report_id}")
+                return
+
             # Update final stats
             async with async_session() as session:
                 r = await session.execute(select(Report).where(Report.id == report_id))
@@ -258,12 +262,26 @@ async def get_report_status(report_id: str, db: AsyncSession = Depends(get_db)):
 
 @router.delete("/{report_id}")
 async def delete_report(report_id: str, db: AsyncSession = Depends(get_db)):
-    """Delete a report."""
+    """Delete a report and cancel any active background extraction."""
+    from backend.app.services.pipeline import cancel_report_processing
+    from mmkg.graph_builder import get_graph_backend
+
+    cancel_report_processing(report_id)
+    _processing_tasks.pop(report_id, None)
+
     result = await db.execute(select(Report).where(Report.id == report_id))
     report = result.scalar_one_or_none()
     if not report:
         raise HTTPException(404, "Report not found")
-        
+
     await db.delete(report)
     await db.commit()
+
+    try:
+        graph = get_graph_backend()
+        await graph.clear_report(report_id)
+        await graph.save()
+    except Exception as e:
+        logger.warning(f"Failed to clear graph data for {report_id}: {e}")
+
     return {"message": "Report deleted successfully"}

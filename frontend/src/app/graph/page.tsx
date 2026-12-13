@@ -24,11 +24,14 @@ const TYPE_COLORS: Record<string, string> = {
 const STRUCTURAL_TYPES = new Set(['Page', 'Section', 'Paragraph', 'Table', 'Chart', 'Figure', 'Unit', 'Evidence']);
 
 function nodeSize(type: string): number {
-  if (type === 'Company' || type === 'Report') return 24;
-  if (type === 'KPI' || type === 'Target' || type === 'EmissionScope' || type === 'MaterialTopic') return 16;
-  if (type === 'Commitment' || type === 'Baseline' || type === 'ActualValue') return 12;
-  return 8;
+  if (type === 'Company' || type === 'Report') return 10;
+  if (type === 'KPI' || type === 'Target' || type === 'EmissionScope' || type === 'MaterialTopic') return 6;
+  if (type === 'Commitment' || type === 'Baseline' || type === 'ActualValue') return 4;
+  return 2.5;
 }
+
+const NODE_REL_SIZE = 5;
+const getNodeRadius = (val: number) => Math.sqrt(val || 2.5) * NODE_REL_SIZE;
 
 function GraphContent() {
   const searchParams = useSearchParams();
@@ -176,16 +179,23 @@ function GraphContent() {
     const fg = graphRef.current;
     if (fg && formattedGraph.nodes.length > 0) {
       fg.d3Force('center', d3.forceCenter(0, 0));
-      fg.d3Force('charge', d3.forceManyBody().strength(-400));
-      fg.d3Force('collide', d3.forceCollide().radius((node: any) => (node.val || 5) + 10));
-      fg.d3Force('link', d3.forceLink().id((d: any) => d.id).distance(80));
-      
+      fg.d3Force('charge', d3.forceManyBody().strength(-650));
+      fg.d3Force(
+        'collide',
+        d3.forceCollide()
+          .radius((node: any) => getNodeRadius(node.val) + 14)
+          .strength(1)
+          .iterations(3)
+      );
+      fg.d3Force('link', d3.forceLink().id((d: any) => d.id).distance(110));
+      fg.d3ReheatSimulation();
+
       // Fallback robust zoomToFit trigger slightly after render
       setTimeout(() => {
         if (graphRef.current) {
           graphRef.current.zoomToFit(400, 50);
         }
-      }, 500);
+      }, 600);
     }
   }, [formattedGraph]);
 
@@ -294,7 +304,16 @@ function GraphContent() {
         </p>
       </div>
 
-      <div className="kg-legend" style={{ marginBottom: 16 }}>
+      <div
+        className="kg-legend"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 16,
+        }}
+      >
         {entityTypes.map(t => {
           const hidden = hiddenTypes.has(t);
           const color = TYPE_COLORS[t] || '#64748b';
@@ -333,6 +352,7 @@ function GraphContent() {
             graphData={formattedGraph}
             nodeId="id"
             nodeVal="val"
+            nodeRelSize={NODE_REL_SIZE}
             nodeLabel="name"
             nodeColor={(node: any) => TYPE_COLORS[node.type] || '#64748b'}
             linkSource="source"
@@ -348,13 +368,12 @@ function GraphContent() {
               const label = nodeName.length > 20 ? nodeName.slice(0, 17) + '...' : nodeName;
               const fontSize = 12/globalScale;
               
-              // Only render labels when zoomed in or selected
-              if (globalScale > 1.5 || selectedEntity?.id === node.id) {
+              if (globalScale > 1.2 || selectedEntity?.id === node.id) {
                 ctx.font = `${fontSize}px Sans-Serif`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillStyle = '#1e293b';
-                ctx.fillText(label, node.x, node.y + node.val + fontSize);
+                ctx.fillText(label, node.x, node.y + getNodeRadius(node.val) + fontSize * 0.9);
               }
             }}
           />

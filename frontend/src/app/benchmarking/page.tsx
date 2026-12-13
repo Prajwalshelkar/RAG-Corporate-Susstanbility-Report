@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { getReports, getBenchmarkData, Report } from '@/lib/api';
 import { BarChart2, AlertCircle, Play, Info, Droplet, Zap, Trash2, Shield, Leaf, TrendingUp, TrendingDown } from 'lucide-react';
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend, LabelList } from 'recharts';
+import { BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, Legend, LabelList } from 'recharts';
 
 const getProperUnit = (kpiName: string, originalUnit: string) => {
   const name = kpiName.toLowerCase();
@@ -23,6 +23,7 @@ export default function BenchmarkingPage() {
   
   const [selectedKpiCategory, setSelectedKpiCategory] = useState('GHG Emissions');
   const [selectedScope, setSelectedScope] = useState('All Scopes');
+  const [chartType, setChartType] = useState<'bar' | 'line' | 'area' | 'pie'>('bar');
   
   const [generatedData, setGeneratedData] = useState<any[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
@@ -294,8 +295,30 @@ export default function BenchmarkingPage() {
         // ==============================================================
         <>
           <div className="card animate-fade-in-up stagger-2" style={{ marginBottom: '32px' }}>
-            <div className="card-header">
+            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
               <h2 className="card-title">Comparative Performance: {selectedKpiCategory}</h2>
+              <div style={{ display: 'flex', gap: 6, background: 'var(--bg-secondary)', padding: 4, borderRadius: 8 }}>
+                {(['line', 'bar', 'area'] as const).map(type => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setChartType(type)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 6,
+                      border: 'none',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textTransform: 'capitalize',
+                      background: (chartType === 'pie' ? 'line' : chartType) === type ? 'var(--accent-blue)' : 'transparent',
+                      color: (chartType === 'pie' ? 'line' : chartType) === type ? '#fff' : 'var(--text-muted)',
+                    }}
+                  >
+                    {type === 'bar' ? 'Histogram / Bar' : type === 'line' ? 'Line Plot' : 'Area Plot'}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="card-content" style={{ height: '480px' }}>
               {displayData.timeSeriesData.length === 0 || displayData.kpiNames.length === 0 ? (
@@ -304,27 +327,51 @@ export default function BenchmarkingPage() {
                  </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={displayData.timeSeriesData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
-                    <XAxis dataKey="year" stroke="var(--text-muted)" fontSize={14} fontWeight={600} tickMargin={12} />
-                    <YAxis stroke="var(--text-muted)" fontSize={12} tickFormatter={v => v.toLocaleString()} />
-                    <Tooltip 
-                      cursor={{ stroke: 'var(--border-color)', strokeWidth: 1, strokeDasharray: '3 3' }}
-                      contentStyle={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }}
-                      itemStyle={{ color: 'var(--text-primary)' }}
-                    />
-                    <Legend verticalAlign="top" height={36} iconType="circle" />
-                    {displayData.kpiNames.map((kpi, idx) => (
-                      <Line 
-                        key={kpi} 
-                        type="monotone" 
-                        dataKey={kpi} 
-                        stroke={COLORS[idx % COLORS.length]} 
-                        strokeWidth={4} 
-                        activeDot={{ r: 8 }} 
+                  {chartType === 'bar' ? (
+                    <BarChart data={displayData.timeSeriesData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+                      <XAxis dataKey="year" stroke="var(--text-muted)" fontSize={14} fontWeight={600} tickMargin={12} />
+                      <YAxis stroke="var(--text-muted)" fontSize={12} tickFormatter={v => v.toLocaleString()} />
+                      <Tooltip contentStyle={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} />
+                      <Legend verticalAlign="top" height={36} iconType="circle" />
+                      {displayData.kpiNames.map((kpi, idx) => (
+                        <Bar key={kpi} dataKey={kpi} fill={COLORS[idx % COLORS.length]} radius={[6, 6, 0, 0]} />
+                      ))}
+                    </BarChart>
+                  ) : chartType === 'area' ? (
+                    <AreaChart data={displayData.timeSeriesData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+                      <XAxis dataKey="year" stroke="var(--text-muted)" fontSize={14} fontWeight={600} tickMargin={12} />
+                      <YAxis stroke="var(--text-muted)" fontSize={12} tickFormatter={v => v.toLocaleString()} />
+                      <Tooltip contentStyle={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }} />
+                      <Legend verticalAlign="top" height={36} iconType="circle" />
+                      {displayData.kpiNames.map((kpi, idx) => (
+                        <Area key={kpi} type="monotone" dataKey={kpi} stroke={COLORS[idx % COLORS.length]} fill={COLORS[idx % COLORS.length]} fillOpacity={0.2} strokeWidth={3} />
+                      ))}
+                    </AreaChart>
+                  ) : (
+                    <LineChart data={displayData.timeSeriesData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+                      <XAxis dataKey="year" stroke="var(--text-muted)" fontSize={14} fontWeight={600} tickMargin={12} />
+                      <YAxis stroke="var(--text-muted)" fontSize={12} tickFormatter={v => v.toLocaleString()} />
+                      <Tooltip 
+                        cursor={{ stroke: 'var(--border-color)', strokeWidth: 1, strokeDasharray: '3 3' }}
+                        contentStyle={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)' }}
+                        itemStyle={{ color: 'var(--text-primary)' }}
                       />
-                    ))}
-                  </LineChart>
+                      <Legend verticalAlign="top" height={36} iconType="circle" />
+                      {displayData.kpiNames.map((kpi, idx) => (
+                        <Line 
+                          key={kpi} 
+                          type="monotone" 
+                          dataKey={kpi} 
+                          stroke={COLORS[idx % COLORS.length]} 
+                          strokeWidth={4} 
+                          activeDot={{ r: 8 }} 
+                        />
+                      ))}
+                    </LineChart>
+                  )}
                 </ResponsiveContainer>
               )}
             </div>
@@ -416,14 +463,37 @@ export default function BenchmarkingPage() {
         // ==============================================================
         <>
           <div className="card animate-fade-in-up stagger-2" style={{ marginBottom: '24px' }}>
-            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
               <div>
                 <h2 className="card-title" style={{ fontSize: 20 }}>Comparative Performance: {selectedKpiCategory}</h2>
                 <p style={{ color: 'var(--text-muted)', fontSize: 14, marginTop: 4 }}>Total reported values by each company based on selected metrics.</p>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', backgroundColor: 'var(--bg-secondary)', borderRadius: '8px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>
-                <Info size={16} style={{ color: 'var(--accent-blue)' }} />
-                Units shown dynamically based on selected KPI.
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 6, background: 'var(--bg-secondary)', padding: 4, borderRadius: 8 }}>
+                  {(['bar', 'line', 'area', 'pie'] as const).map(type => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setChartType(type)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 6,
+                        border: 'none',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        background: chartType === type ? 'var(--accent-blue)' : 'transparent',
+                        color: chartType === type ? '#fff' : 'var(--text-muted)',
+                      }}
+                    >
+                      {type === 'bar' ? 'Histogram / Bar' : type === 'line' ? 'Line Plot' : type === 'area' ? 'Area Plot' : 'Pie / Share'}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', backgroundColor: 'var(--bg-secondary)', borderRadius: '8px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>
+                  <Info size={16} style={{ color: 'var(--accent-blue)' }} />
+                  Units shown dynamically based on selected KPI.
+                </div>
               </div>
             </div>
             
@@ -432,37 +502,65 @@ export default function BenchmarkingPage() {
                 <>
                   <div style={{ height: '300px', marginBottom: '32px' }}>
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={displayData.chartData} barSize={120} margin={{ top: 30, right: 30, left: 20, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
-                        <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-primary)', fontWeight: 600, fontSize: 16 }} />
-                        <YAxis 
-                          axisLine={false} 
-                          tickLine={false} 
-                          tick={{ fill: 'var(--text-muted)' }} 
-                          tickFormatter={v => v.toLocaleString()} 
-                          label={{ 
-                            value: displayData.chartData[0]?.unit || '', 
-                            angle: -90, 
-                            position: 'insideLeft', 
-                            offset: 0,
-                            dy: 50,
-                            style: { textAnchor: 'middle', fill: 'var(--text-muted)', fontWeight: 700, fontSize: 14 } 
-                          }}
-                        />
-                        <Tooltip cursor={{ fill: 'var(--bg-secondary)' }} contentStyle={{ borderRadius: 8, border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)' }} />
-                        <Bar dataKey="value" radius={[8, 8, 0, 0]}>
-                          <LabelList 
-                            dataKey="value" 
-                            position="top" 
-                            formatter={(v: number) => v.toLocaleString()} 
-                            style={{ fill: 'var(--text-primary)', fontWeight: 800, fontSize: 20 }} 
-                            offset={10} 
+                      {chartType === 'line' ? (
+                        <LineChart data={displayData.chartData} margin={{ top: 30, right: 30, left: 20, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
+                          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-primary)', fontWeight: 600, fontSize: 16 }} />
+                          <YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--text-muted)' }} tickFormatter={v => v.toLocaleString()} />
+                          <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)' }} />
+                          <Line type="monotone" dataKey="value" stroke="var(--accent-blue)" strokeWidth={4} dot={{ r: 6 }} activeDot={{ r: 8 }} />
+                        </LineChart>
+                      ) : chartType === 'area' ? (
+                        <AreaChart data={displayData.chartData} margin={{ top: 30, right: 30, left: 20, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
+                          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-primary)', fontWeight: 600, fontSize: 16 }} />
+                          <YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--text-muted)' }} tickFormatter={v => v.toLocaleString()} />
+                          <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)' }} />
+                          <Area type="monotone" dataKey="value" stroke="var(--accent-blue)" fill="var(--accent-blue)" fillOpacity={0.25} strokeWidth={3} />
+                        </AreaChart>
+                      ) : chartType === 'pie' ? (
+                        <PieChart>
+                          <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)' }} />
+                          <Legend />
+                          <Pie data={displayData.chartData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={110} paddingAngle={4} label>
+                            {displayData.chartData.map((entry, index) => (
+                              <Cell key={`pie-cell-${index}`} fill={entry.fill} />
+                            ))}
+                          </Pie>
+                        </PieChart>
+                      ) : (
+                        <BarChart data={displayData.chartData} barSize={120} margin={{ top: 30, right: 30, left: 20, bottom: 5 }}>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
+                          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-primary)', fontWeight: 600, fontSize: 16 }} />
+                          <YAxis 
+                            axisLine={false} 
+                            tickLine={false} 
+                            tick={{ fill: 'var(--text-muted)' }} 
+                            tickFormatter={v => v.toLocaleString()} 
+                            label={{ 
+                              value: displayData.chartData[0]?.unit || '', 
+                              angle: -90, 
+                              position: 'insideLeft', 
+                              offset: 0,
+                              dy: 50,
+                              style: { textAnchor: 'middle', fill: 'var(--text-muted)', fontWeight: 700, fontSize: 14 } 
+                            }}
                           />
-                          {displayData.chartData.map((entry, index) => (
-                            <Cell key={`cell-${index}`} fill={entry.fill} />
-                          ))}
-                        </Bar>
-                      </BarChart>
+                          <Tooltip cursor={{ fill: 'var(--bg-secondary)' }} contentStyle={{ borderRadius: 8, border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)' }} />
+                          <Bar dataKey="value" radius={[8, 8, 0, 0]}>
+                            <LabelList 
+                              dataKey="value" 
+                              position="top" 
+                              formatter={(v: number) => v.toLocaleString()} 
+                              style={{ fill: 'var(--text-primary)', fontWeight: 800, fontSize: 20 }} 
+                              offset={10} 
+                            />
+                            {displayData.chartData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.fill} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      )}
                     </ResponsiveContainer>
                   </div>
 
@@ -512,14 +610,18 @@ export default function BenchmarkingPage() {
                   </thead>
                   <tbody>
                     {generatedData.map((d, i) => {
-                      const vA = d.companies[displayData.baseName]?.value || 0;
-                      const vB = d.companies[displayData.compareName]?.value || 0;
-                      if (vA === 0 && vB === 0) return null;
+                      const vA = d.companies[displayData.baseName]?.value;
+                      const vB = d.companies[displayData.compareName]?.value;
+                      if (vA == null && vB == null) return null;
                       return (
                         <tr key={i}>
                           <td style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 12, paddingLeft: 24 }}>{getKpiIcon(d.kpi_name)} {d.kpi_name}</td>
-                          <td style={{ color: 'var(--accent-blue)', fontWeight: 700 }}>{vA.toLocaleString()}</td>
-                          <td style={{ color: 'var(--accent-emerald)', fontWeight: 700 }}>{vB.toLocaleString()}</td>
+                          <td style={{ color: vA != null ? 'var(--accent-blue)' : 'var(--text-muted)', fontWeight: 700 }}>
+                            {vA != null ? vA.toLocaleString() : '—'}
+                          </td>
+                          <td style={{ color: vB != null ? 'var(--accent-emerald)' : 'var(--text-muted)', fontWeight: 700 }}>
+                            {vB != null ? vB.toLocaleString() : '—'}
+                          </td>
                           <td style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
                             {(() => {
                               const name = d.kpi_name.toLowerCase();

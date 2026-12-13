@@ -147,11 +147,11 @@ class EntityExtractor:
         # Build component manifest
         manifest = self._build_manifest(parsed_page)
 
-        # Build prompt
+        # Build prompt (compact to stay within Groq free-tier TPM limits)
         prompt = EXTRACTION_USER_PROMPT.format(
             page_number=parsed_page.page_number + 1,
             component_manifest=manifest,
-            page_text=parsed_page.full_text[:4000],  # Truncate to avoid token limits
+            page_text=parsed_page.full_text[:2200],
         )
 
         # Call model
@@ -184,6 +184,7 @@ class EntityExtractor:
             response.parsed,
             parsed_page,
             report_id,
+            model_name="mock" if response.model == "mock" else self.model.get_name(),
         )
 
         logger.info(
@@ -213,6 +214,7 @@ class EntityExtractor:
         data: dict,
         parsed_page: ParsedPage,
         report_id: str,
+        model_name: Optional[str] = None,
     ) -> ExtractionResult:
         """Parse and validate the model's extraction response."""
         entities = []
@@ -254,7 +256,7 @@ class EntityExtractor:
                     report_id=report_id,
                     page_numbers=[parsed_page.page_number],
                     extraction_method="vlm_extraction",
-                    model_name=self.model.get_name(),
+                    model_name=model_name or self.model.get_name(),
                 )
 
                 # Validate
@@ -323,7 +325,7 @@ class EntityExtractor:
                     report_id=report_id,
                     page_numbers=[parsed_page.page_number],
                     extraction_method="vlm_extraction",
-                    model_name=self.model.get_name(),
+                    model_name=model_name or self.model.get_name(),
                 )
 
                 if relation.source_id and relation.target_id:

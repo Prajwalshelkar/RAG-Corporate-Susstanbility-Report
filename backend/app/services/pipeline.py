@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from typing import Optional
@@ -28,6 +29,44 @@ from retrieval.embeddings import EmbeddingIndex, get_embedding_provider
 from retrieval.hybrid import LexicalRetriever
 
 logger = logging.getLogger(__name__)
+
+# Track cancelled report IDs so deleting an active job stops extraction immediately
+_cancelled_reports: set[str] = set()
+
+
+def cancel_report_processing(report_id: str) -> None:
+    """Mark a report ID as cancelled to abort any active background pipeline."""
+    _cancelled_reports.add(report_id)
+
+
+def is_report_cancelled(report_id: str) -> bool:
+    """Check whether processing for a report ID has been cancelled."""
+    return report_id in _cancelled_reports
+
+# High-signal ESG keywords for pre-filtering large PDFs before LLM extraction
+_ESG_KEYWORDS = (
+    "scope 1", "scope 2", "scope 3", "ghg", "co2", "emission", "carbon",
+    "energy", "renewable", "electricity", "mwh", "gwh", "water", "waste",
+    "recycl", "target", "net zero", "net-zero", "baseline", "diversity",
+    "gender", "employee", "safety", "injury", "trir", "gri", "tcfd", "sasb",
+    "brsr", "intensity", "tonnes", "tco2e", "mtco2", "kilolitres", "m3",
+)
+
+
+def _score_sustainability_page(parsed_page) -> float:
+    """Score a parsed page by ESG keyword, table, and numeric data density."""
+    text = (parsed_page.full_text or "").lower()
+    if not text and not parsed_page.components:
+        return 0.0
+
+    # Down-rank Table of Contents / index boilerplate
+    if "table of contents" in text or text.count("....") >= 3:
+        return 0.1
+
+    keyword_hits = sum(1 for kw in _ESG_KEYWORDS if kw in text)
+    table_bonus = len(parsed_page.tables) * 4.0
+    number_hits = min(len(re.findall(r"\b\d[\d,]*\.?\d*\b", text)), 20) * 0.25
+    return keyword_hits * 2.0 + table_bonus + number_hits
 
 
 class ProcessingPipeline:
@@ -159,12 +198,37 @@ class ProcessingPipeline:
             all_relations = []
             total_pages = len(parsed_pages)
 
-            for i, parsed_page in enumerate(parsed_pages):
-                # Skip pages with very little content
-                if not parsed_page.components and not parsed_page.full_text:
-                    await _progress("extraction", (i + 1) / total_pages,
-                                   f"Skipped page {i + 1} (empty)")
-                    continue
+            # Pre-filter large reports (>8 pages) to top 8 high-signal ESG pages
+            # to stay strictly within Groq free-tier TPM limits (~8,000 TPM).
+            max_llm_pages = 8
+            if total_pages > max_llm_pages:
+                scored = [
+                    (idx, _score_sustainability_page(pp))
+                    for idx, pp in enumerate(parsed_pages)
+                    if pp.components or pp.full_text
+                ]
+                top_indices = {
+                    idx for idx, _ in sorted(scored, key=lambda x: x[1], reverse=True)[:max_llm_pages]
+                }
+                pages_to_extract = [
+                    (idx, pp) for idx, pp in enumerate(parsed_pages) if idx in top_indices
+                ]
+                logger.info(
+                    f"[{report_id}] Smart pre-filter: selected {len(pages_to_extract)} "
+                    f"high-signal ESG pages out of {total_pages} total pages"
+                )
+            else:
+                pages_to_extract = [
+                    (idx, pp) for idx, pp in enumerate(parsed_pages)
+                    if pp.components or pp.full_text
+                ]
+
+            extract_total = max(len(pages_to_extract), 1)
+            for step_idx, (orig_idx, parsed_page) in enumerate(pages_to_extract):
+                if is_report_cancelled(report_id):
+                    logger.info(f"[{report_id}] Extraction cancelled; aborting pipeline.")
+                    result["cancelled"] = True
+                    return result
 
                 # Get page image for multimodal extraction
                 page_image = None
@@ -181,14 +245,17 @@ class ProcessingPipeline:
                     all_entities.extend(extraction.entities)
                     all_relations.extend(extraction.relations)
                 except Exception as e:
-                    logger.error(f"Extraction failed for page {i + 1}: {e}")
-                    result["errors"].append(f"Page {i + 1} extraction failed: {str(e)}")
+                    logger.error(f"Extraction failed for page {orig_idx + 1}: {e}")
+                    result["errors"].append(f"Page {orig_idx + 1} extraction failed: {str(e)}")
 
-                await _progress("extraction", (i + 1) / total_pages,
-                               f"Extracted page {i + 1}/{total_pages}")
+                await _progress(
+                    "extraction",
+                    (step_idx + 1) / extract_total,
+                    f"Extracted page {orig_idx + 1} ({step_idx + 1}/{extract_total} key pages)",
+                )
 
-                # Rate limiting
-                await asyncio.sleep(0.5)
+                # Rate limiting (gentle spacing for Groq free-tier TPM)
+                await asyncio.sleep(8.0)
 
             result["stages"]["extraction"] = {
                 "duration": time.time() - start,
@@ -200,6 +267,9 @@ class ProcessingPipeline:
                            f"Extracted {len(all_entities)} entities, {len(all_relations)} relations")
 
             # ── Stage 5: Knowledge Graph Construction ──
+            if is_report_cancelled(report_id):
+                result["cancelled"] = True
+                return result
             await _progress("graph", 0.0, "Building knowledge graph...")
             start = time.time()
 

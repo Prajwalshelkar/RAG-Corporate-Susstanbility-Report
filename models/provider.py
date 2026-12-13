@@ -266,8 +266,8 @@ class GroqProvider(ModelProvider):
 
         start_time = time.time()
         
-        # Add retry and fallback logic
-        max_retries = 3
+        # Add retry logic for TPM rate limits (do not silently inject fake MockProvider data)
+        max_retries = 4
         for attempt in range(max_retries):
             try:
                 response = await self.client.chat.completions.create(**kwargs)
@@ -277,14 +277,13 @@ class GroqProvider(ModelProvider):
                 is_rate_limit = isinstance(e, openai.RateLimitError) or "429" in str(e)
                 if is_rate_limit:
                     if attempt < max_retries - 1:
-                        wait_time = 2 ** attempt
-                        logger.warning(f"Groq rate limit hit. Retrying in {wait_time}s...")
+                        wait_time = 15 * (attempt + 1)  # 15s, 30s, 45s
+                        logger.warning(f"Groq rate limit hit. Waiting {wait_time}s for TPM reset...")
                         await asyncio.sleep(wait_time)
                         continue
                     else:
-                        logger.error("Groq rate limit exhausted. Falling back to mock data.")
-                        mock = MockProvider()
-                        return await mock.generate(prompt, images, system_prompt, temperature, max_tokens, json_mode)
+                        logger.error("Groq rate limit exhausted after retries; skipping page.")
+                        raise
                 else:
                     logger.error(f"Groq API call failed: {e}")
                     raise
